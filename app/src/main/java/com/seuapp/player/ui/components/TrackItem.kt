@@ -51,6 +51,7 @@ fun TrackItem(
     modifier: Modifier = Modifier,
     trailingActionIcon: Int? = null,
     trailingActionDescription: String? = null,
+    trailingActionTint: Color = OndaColors.OnSurfaceVariant,
     onTrailingActionClick: (() -> Unit)? = null,
 ) {
     val containerColor = if (isCurrentTrack) {
@@ -140,7 +141,7 @@ fun TrackItem(
                 Icon(
                     painter = painterResource(trailingActionIcon),
                     contentDescription = trailingActionDescription,
-                    tint = OndaColors.OnSurfaceVariant,
+                    tint = trailingActionTint,
                     modifier = Modifier.size(19.dp),
                 )
             }

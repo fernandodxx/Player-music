@@ -5,6 +5,7 @@ import android.content.Context
 import android.database.ContentObserver
 import android.graphics.Bitmap
 import android.net.Uri
+import android.os.Build
 import android.os.Handler
 import android.os.Looper
 import android.provider.MediaStore
@@ -34,14 +35,19 @@ class AudioRepository(context: Context) {
     suspend fun loadTracks(): List<Track> = withContext(Dispatchers.IO) {
         val tracks = mutableListOf<Track>()
 
-        val projection = arrayOf(
-            MediaStore.Audio.Media._ID,
-            MediaStore.Audio.Media.TITLE,
-            MediaStore.Audio.Media.ARTIST,
-            MediaStore.Audio.Media.DURATION,
-            MediaStore.Audio.Media.ALBUM_ID,
-            MediaStore.Audio.Media.RELATIVE_PATH,
-        )
+        val projection = buildList {
+            add(MediaStore.Audio.Media._ID)
+            add(MediaStore.Audio.Media.TITLE)
+            add(MediaStore.Audio.Media.ARTIST)
+            add(MediaStore.Audio.Media.DURATION)
+            add(MediaStore.Audio.Media.ALBUM_ID)
+            add(MediaStore.Audio.Media.ALBUM)
+            add(MediaStore.Audio.Media.RELATIVE_PATH)
+            add(MediaStore.Audio.Media.DATE_ADDED)
+            if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.R) {
+                add(MediaStore.Audio.Media.GENRE)
+            }
+        }.toTypedArray()
 
         val selection = buildString {
             append("${MediaStore.Audio.Media.IS_MUSIC} != 0")
@@ -76,7 +82,14 @@ class AudioRepository(context: Context) {
                 val artistCol = cursor.getColumnIndexOrThrow(MediaStore.Audio.Media.ARTIST)
                 val durationCol = cursor.getColumnIndexOrThrow(MediaStore.Audio.Media.DURATION)
                 val albumIdCol = cursor.getColumnIndexOrThrow(MediaStore.Audio.Media.ALBUM_ID)
+                val albumCol = cursor.getColumnIndex(MediaStore.Audio.Media.ALBUM)
                 val relativePathCol = cursor.getColumnIndexOrThrow(MediaStore.Audio.Media.RELATIVE_PATH)
+                val dateAddedCol = cursor.getColumnIndex(MediaStore.Audio.Media.DATE_ADDED)
+                val genreCol = if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.R) {
+                    cursor.getColumnIndex(MediaStore.Audio.Media.GENRE)
+                } else {
+                    -1
+                }
 
                 while (cursor.moveToNext()) {
                     val id = cursor.getLong(idCol)
@@ -84,7 +97,10 @@ class AudioRepository(context: Context) {
                     val rawArtist = cursor.getString(artistCol)
                     val duration = cursor.getLong(durationCol)
                     val albumId = cursor.getLong(albumIdCol)
+                    val rawAlbum = if (albumCol >= 0) cursor.getString(albumCol) else null
                     val rawPath = cursor.getString(relativePathCol)
+                    val dateAddedSec = if (dateAddedCol >= 0) cursor.getLong(dateAddedCol) else 0L
+                    val rawGenre = if (genreCol >= 0) cursor.getString(genreCol) else null
 
                     val uri = ContentUris.withAppendedId(
                         MediaStore.Audio.Media.EXTERNAL_CONTENT_URI,
@@ -98,6 +114,13 @@ class AudioRepository(context: Context) {
                     val artist = rawArtist
                         ?.takeIf { it.isNotBlank() && it != MediaStore.UNKNOWN_STRING }
                         ?: DEFAULT_ARTIST
+                    val album = rawAlbum
+                        ?.takeIf { it.isNotBlank() && it != MediaStore.UNKNOWN_STRING }
+                        ?: ""
+                    val genre = rawGenre
+                        ?.takeIf { it.isNotBlank() && it != MediaStore.UNKNOWN_STRING }
+                        ?.trim()
+                        ?: ""
                     val folder = rawPath
                         ?.trim('/')
                         ?.ifBlank { DEFAULT_FOLDER }
@@ -111,6 +134,9 @@ class AudioRepository(context: Context) {
                         duration = duration,
                         albumArtUri = albumArtUri,
                         folder = folder,
+                        album = album,
+                        genre = genre,
+                        dateAddedSec = dateAddedSec,
                     )
                 }
             }

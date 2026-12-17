@@ -64,6 +64,7 @@ data class PlaybackSnapshot(
     val shuffleEnabled: Boolean = false,
     val repeatMode: RepeatMode = RepeatMode.OFF,
     val sleepTimerRemainingMs: Long = 0L,
+    val statsVersion: Long = 0L,
     val equalizer: EqualizerState = EqualizerState(),
 )
 
@@ -293,6 +294,7 @@ class PlaybackController(
 
     private fun applySessionExtras(extras: Bundle) {
         val endMs = extras.getLong(PlaybackCommands.EXTRA_SLEEP_TIMER_END_MS, 0L)
+        val statsVersion = extras.getLong(PlaybackCommands.EXTRA_STATS_VERSION, 0L)
         val eqState = PlaybackCommands.parseEqualizerState(extras)
 
         sleepTimerEndEpochMs = endMs
@@ -301,6 +303,7 @@ class PlaybackController(
         _snapshot.update { state ->
             state.copy(
                 sleepTimerRemainingMs = remaining,
+                statsVersion = statsVersion,
                 equalizer = eqState,
             )
         }

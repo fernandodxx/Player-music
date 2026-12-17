@@ -5,10 +5,14 @@ import android.graphics.Bitmap
 import androidx.lifecycle.AndroidViewModel
 import androidx.lifecycle.viewModelScope
 import com.seuapp.player.data.AudioRepository
+import com.seuapp.player.data.PlayStatsRepository
 import com.seuapp.player.data.PlaybackPreferences
 import com.seuapp.player.data.Playlist
 import com.seuapp.player.data.PlaylistRepository
+import com.seuapp.player.data.SmartPlaylist
+import com.seuapp.player.data.SmartPlaylistEngine
 import com.seuapp.player.data.Track
+import com.seuapp.player.data.TrackStats
 import com.seuapp.player.playback.PlaybackController
 import com.seuapp.player.playback.RepeatMode
 import kotlinx.coroutines.Job
@@ -29,6 +33,7 @@ private data class LibraryFilterState(
     val selectedTab: LibraryTab = LibraryTab.ALL,
     val selectedFolder: String? = null,
     val selectedPlaylistId: String? = null,
+    val selectedSmartPlaylistId: String? = null,
     val searchQuery: String = "",
     val isSearchActive: Boolean = false,
 )
@@ -36,6 +41,7 @@ private data class LibraryFilterState(
 private data class LibraryDataBundle(
     val tracks: List<Track> = emptyList(),
     val playlists: List<Playlist> = emptyList(),
+    val stats: Map<Long, TrackStats> = emptyMap(),
     val isLoading: Boolean = false,
     val isRefreshing: Boolean = false,
 )
@@ -44,11 +50,13 @@ class PlayerViewModel(application: Application) : AndroidViewModel(application) 
 
     private val audioRepository = AudioRepository(application)
     private val playlistRepository = PlaylistRepository(application)
+    private val playStatsRepository = PlayStatsRepository(application)
     private val playbackPreferences = PlaybackPreferences(application)
     private val playbackController = PlaybackController(application, viewModelScope)
 
     private val tracks = MutableStateFlow<List<Track>>(emptyList())
     private val playlists = MutableStateFlow<List<Playlist>>(emptyList())
+    private val playStats = MutableStateFlow<Map<Long, TrackStats>>(emptyMap())
     private val isLoading = MutableStateFlow(false)
     private val isRefreshing = MutableStateFlow(false)
     private val filterState = MutableStateFlow(LibraryFilterState())
@@ -56,16 +64,19 @@ class PlayerViewModel(application: Application) : AndroidViewModel(application) 
     private var libraryInitialized = false
     private var stateRestored = false
     private var observerJob: Job? = null
+    private var cachedSmartPlaylists: List<SmartPlaylist> = emptyList()
 
     private val libraryData = combine(
         tracks,
         playlists,
+        playStats,
         isLoading,
         isRefreshing,
-    ) { trackList, playlistList, loading, refreshing ->
+    ) { trackList, playlistList, statsMap, loading, refreshing ->
         LibraryDataBundle(
             tracks = trackList,
             playlists = playlistList,
+            stats = statsMap,
             isLoading = loading,
             isRefreshing = refreshing,
         )
@@ -85,6 +96,25 @@ class PlayerViewModel(application: Application) : AndroidViewModel(application) 
         }
         val selectedPlaylist = filter.selectedPlaylistId?.let { id ->
             data.playlists.firstOrNull { it.id == id }
+        }
+
+        val generatedSmartPlaylists = SmartPlaylistEngine.generate(
+            tracks = trackList,
+            stats = data.stats,
+        )
+        cachedSmartPlaylists = generatedSmartPlaylists
+
+        val selectedSmartPlaylist = filter.selectedSmartPlaylistId?.let { id ->
+            generatedSmartPlaylists.firstOrNull { it.id == id }
+        }
+
+        val filteredSmartPlaylists = if (normalizedQuery.isEmpty()) {
+            generatedSmartPlaylists
+        } else {
+            generatedSmartPlaylists.filter { sp ->
+                normalizeForSearch(sp.name).contains(normalizedQuery) ||
+                    normalizeForSearch(sp.subtitle).contains(normalizedQuery)
+            }
         }
 
         val allFolders = trackList
@@ -129,6 +159,10 @@ class PlayerViewModel(application: Application) : AndroidViewModel(application) 
                 trackList.filter { it.folder == validSelectedFolder }
             }
 
+            filter.selectedTab == LibraryTab.PLAYLISTS && selectedSmartPlaylist != null -> {
+                selectedSmartPlaylist.tracks
+            }
+
             filter.selectedTab == LibraryTab.PLAYLISTS && selectedPlaylist != null -> {
                 selectedPlaylist.trackIds.mapNotNull { tracksById[it] }
             }
@@ -145,6 +179,10 @@ class PlayerViewModel(application: Application) : AndroidViewModel(application) 
             }
         }
 
+        val favoriteIds = data.stats
+            .filterValues { it.isFavorite }
+            .keys
+
         val currentTrack = playback.currentTrackId?.let { id -> tracksById[id] }
         val duration = when {
             playback.durationMs > 0L -> playback.durationMs
@@ -156,12 +194,17 @@ class PlayerViewModel(application: Application) : AndroidViewModel(application) 
             tracks = trackList,
             visibleTracks = visibleTracks,
             folders = filteredFolders,
+            smartPlaylists = filteredSmartPlaylists,
             playlists = filteredPlaylists,
             allPlaylists = allPlaylistItems,
+            favoriteTrackIds = favoriteIds,
             selectedTab = filter.selectedTab,
             selectedFolder = validSelectedFolder,
             selectedPlaylistId = selectedPlaylist?.id,
             selectedPlaylistName = selectedPlaylist?.name,
+            selectedSmartPlaylistId = selectedSmartPlaylist?.id,
+            selectedSmartPlaylistName = selectedSmartPlaylist?.name,
+            selectedSmartPlaylistSubtitle = selectedSmartPlaylist?.subtitle,
             searchQuery = filter.searchQuery,
             isSearchActive = filter.isSearchActive,
             currentTrack = currentTrack,
@@ -186,8 +229,10 @@ class PlayerViewModel(application: Application) : AndroidViewModel(application) 
     init {
         playbackController.connect()
         startPeriodicPositionPersistence()
+        observeStatsUpdatesFromService()
         viewModelScope.launch {
             playlists.value = playlistRepository.loadPlaylists()
+            playStats.value = playStatsRepository.loadAll()
         }
     }
 
@@ -211,6 +256,7 @@ class PlayerViewModel(application: Application) : AndroidViewModel(application) 
             audioRepository.clearMissingArtworkCache()
             tracks.value = audioRepository.loadTracks()
             playlists.value = playlistRepository.loadPlaylists()
+            playStats.value = playStatsRepository.loadAll()
             isRefreshing.value = false
         }
     }
@@ -220,6 +266,7 @@ class PlayerViewModel(application: Application) : AndroidViewModel(application) 
             selectedTab = tab,
             selectedFolder = if (tab == LibraryTab.FOLDERS) filterState.value.selectedFolder else null,
             selectedPlaylistId = if (tab == LibraryTab.PLAYLISTS) filterState.value.selectedPlaylistId else null,
+            selectedSmartPlaylistId = if (tab == LibraryTab.PLAYLISTS) filterState.value.selectedSmartPlaylistId else null,
             searchQuery = "",
             isSearchActive = false,
         )
@@ -246,6 +293,17 @@ class PlayerViewModel(application: Application) : AndroidViewModel(application) 
         filterState.value = filterState.value.copy(
             selectedTab = LibraryTab.PLAYLISTS,
             selectedPlaylistId = playlistId,
+            selectedSmartPlaylistId = null,
+            searchQuery = "",
+            isSearchActive = false,
+        )
+    }
+
+    fun openSmartPlaylist(smartPlaylistId: String) {
+        filterState.value = filterState.value.copy(
+            selectedTab = LibraryTab.PLAYLISTS,
+            selectedPlaylistId = null,
+            selectedSmartPlaylistId = smartPlaylistId,
             searchQuery = "",
             isSearchActive = false,
         )
@@ -254,6 +312,7 @@ class PlayerViewModel(application: Application) : AndroidViewModel(application) 
     fun closePlaylist() {
         filterState.value = filterState.value.copy(
             selectedPlaylistId = null,
+            selectedSmartPlaylistId = null,
             searchQuery = "",
             isSearchActive = false,
         )
@@ -299,6 +358,12 @@ class PlayerViewModel(application: Application) : AndroidViewModel(application) 
         }
     }
 
+    fun toggleFavorite(trackId: Long) {
+        viewModelScope.launch {
+            playStats.value = playStatsRepository.toggleFavorite(trackId)
+        }
+    }
+
     fun setSearchActive(active: Boolean) {
         filterState.value = filterState.value.copy(
             isSearchActive = active,
@@ -315,6 +380,13 @@ class PlayerViewModel(application: Application) : AndroidViewModel(application) 
         val queueSource = when {
             currentFilter.selectedTab == LibraryTab.FOLDERS && currentFilter.selectedFolder != null -> {
                 tracks.value.filter { it.folder == currentFilter.selectedFolder }
+            }
+
+            currentFilter.selectedTab == LibraryTab.PLAYLISTS && currentFilter.selectedSmartPlaylistId != null -> {
+                cachedSmartPlaylists
+                    .firstOrNull { it.id == currentFilter.selectedSmartPlaylistId }
+                    ?.tracks
+                    ?: tracks.value
             }
 
             currentFilter.selectedTab == LibraryTab.PLAYLISTS && currentFilter.selectedPlaylistId != null -> {
@@ -392,6 +464,19 @@ class PlayerViewModel(application: Application) : AndroidViewModel(application) 
                 shuffleEnabled = saved.shuffleEnabled,
                 repeatMode = repeatMode,
             )
+        }
+    }
+
+    private fun observeStatsUpdatesFromService() {
+        viewModelScope.launch {
+            playbackController.snapshot
+                .map { it.statsVersion }
+                .distinctUntilChanged()
+                .collectLatest { version ->
+                    if (version > 0L) {
+                        playStats.value = playStatsRepository.loadAll()
+                    }
+                }
         }
     }
 

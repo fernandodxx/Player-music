@@ -1,5 +1,6 @@
 package com.seuapp.player.ui
 
+import com.seuapp.player.data.SmartPlaylist
 import com.seuapp.player.data.Track
 import com.seuapp.player.playback.EqualizerState
 import com.seuapp.player.playback.RepeatMode
@@ -27,12 +28,17 @@ data class PlayerUiState(
     val tracks: List<Track> = emptyList(),
     val visibleTracks: List<Track> = emptyList(),
     val folders: List<FolderItem> = emptyList(),
+    val smartPlaylists: List<SmartPlaylist> = emptyList(),
     val playlists: List<PlaylistItem> = emptyList(),
     val allPlaylists: List<PlaylistItem> = emptyList(),
+    val favoriteTrackIds: Set<Long> = emptySet(),
     val selectedTab: LibraryTab = LibraryTab.ALL,
     val selectedFolder: String? = null,
     val selectedPlaylistId: String? = null,
     val selectedPlaylistName: String? = null,
+    val selectedSmartPlaylistId: String? = null,
+    val selectedSmartPlaylistName: String? = null,
+    val selectedSmartPlaylistSubtitle: String? = null,
     val searchQuery: String = "",
     val isSearchActive: Boolean = false,
     val currentTrack: Track? = null,
@@ -54,4 +60,7 @@ data class PlayerUiState(
         } else {
             0f
         }
+
+    val isCurrentTrackFavorite: Boolean
+        get() = currentTrack?.id in favoriteTrackIds
 }

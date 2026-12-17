@@ -82,6 +82,7 @@ fun FullPlayerSheet(
     repeatMode: RepeatMode,
     sleepTimerRemainingMs: Long,
     equalizerEnabled: Boolean,
+    isFavorite: Boolean,
     getCachedArtwork: (Track, Int) -> Bitmap?,
     loadArtwork: suspend (Track, Int) -> Bitmap?,
     onTogglePlayPause: () -> Unit,
@@ -90,6 +91,7 @@ fun FullPlayerSheet(
     onSeek: (Long) -> Unit,
     onToggleShuffle: () -> Unit,
     onCycleRepeatMode: () -> Unit,
+    onToggleFavorite: () -> Unit,
     onAddToPlaylistClick: () -> Unit,
     onSleepTimerClick: () -> Unit,
     onEqualizerClick: () -> Unit,
@@ -217,28 +219,49 @@ fun FullPlayerSheet(
 
             Spacer(modifier = Modifier.height(28.dp))
 
-            // Left-Aligned Track Title & Muted Artist (Onda Spec)
-            Column(
+            // Left-Aligned Track Title & Muted Artist + Favorite Heart (Onda Spec)
+            Row(
                 modifier = Modifier.fillMaxWidth(),
-                horizontalAlignment = Alignment.Start,
+                verticalAlignment = Alignment.CenterVertically,
             ) {
-                Text(
-                    text = track.title,
-                    style = MaterialTheme.typography.headlineMedium,
-                    color = OndaColors.OnSurface,
-                    maxLines = 2,
-                    overflow = TextOverflow.Ellipsis,
-                )
+                Column(
+                    modifier = Modifier.weight(1f),
+                    horizontalAlignment = Alignment.Start,
+                ) {
+                    Text(
+                        text = track.title,
+                        style = MaterialTheme.typography.headlineMedium,
+                        color = OndaColors.OnSurface,
+                        maxLines = 2,
+                        overflow = TextOverflow.Ellipsis,
+                    )
 
-                Spacer(modifier = Modifier.height(4.dp))
+                    Spacer(modifier = Modifier.height(4.dp))
 
-                Text(
-                    text = track.artist,
-                    style = MaterialTheme.typography.titleMedium,
-                    color = OndaColors.OnSurfaceVariant,
-                    maxLines = 1,
-                    overflow = TextOverflow.Ellipsis,
-                )
+                    Text(
+                        text = track.artist,
+                        style = MaterialTheme.typography.titleMedium,
+                        color = OndaColors.OnSurfaceVariant,
+                        maxLines = 1,
+                        overflow = TextOverflow.Ellipsis,
+                    )
+                }
+
+                Spacer(modifier = Modifier.width(8.dp))
+
+                IconButton(
+                    onClick = onToggleFavorite,
+                    modifier = Modifier.size(44.dp),
+                ) {
+                    Icon(
+                        painter = painterResource(
+                            if (isFavorite) R.drawable.ic_favorite else R.drawable.ic_favorite_border,
+                        ),
+                        contentDescription = if (isFavorite) "Remover das favoritas" else "Favoritar faixa",
+                        tint = if (isFavorite) OndaColors.Error else OndaColors.OnSurfaceVariant,
+                        modifier = Modifier.size(26.dp),
+                    )
+                }
             }
 
             Spacer(modifier = Modifier.height(22.dp))

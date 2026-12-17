@@ -20,6 +20,7 @@ import androidx.media3.session.SessionResult
 import com.google.common.util.concurrent.Futures
 import com.google.common.util.concurrent.ListenableFuture
 import com.seuapp.player.MainActivity
+import com.seuapp.player.data.PlayStatsRepository
 import com.seuapp.player.data.PlaybackPreferences
 import com.seuapp.player.data.SavedPlaybackState
 import kotlinx.coroutines.CoroutineScope
@@ -28,6 +29,7 @@ import kotlinx.coroutines.Job
 import kotlinx.coroutines.SupervisorJob
 import kotlinx.coroutines.cancel
 import kotlinx.coroutines.delay
+import kotlinx.coroutines.isActive
 import kotlinx.coroutines.launch
 import kotlinx.coroutines.runBlocking
 import kotlinx.coroutines.withTimeoutOrNull
@@ -38,12 +40,19 @@ class PlaybackService : MediaSessionService() {
     private var mediaSession: MediaSession? = null
     private lateinit var exoPlayer: ExoPlayer
     private lateinit var playbackPreferences: PlaybackPreferences
+    private lateinit var playStatsRepository: PlayStatsRepository
 
     private val mainHandler = Handler(Looper.getMainLooper())
     private val serviceScope = CoroutineScope(SupervisorJob() + Dispatchers.IO)
 
     private var sleepTimerJob: Job? = null
     private var sleepTimerEndEpochMs: Long = 0L
+
+    private var playTrackerJob: Job? = null
+    private var trackedTrackId: Long? = null
+    private var countedTrackId: Long? = null
+    private var accumulatedListenMs: Long = 0L
+    private var statsVersion: Long = 0L
 
     private var equalizer: Equalizer? = null
     private var attachedAudioSessionId: Int = C.AUDIO_SESSION_ID_UNSET
@@ -52,10 +61,21 @@ class PlaybackService : MediaSessionService() {
 
     private val playerListener = object : Player.Listener {
         override fun onIsPlayingChanged(isPlaying: Boolean) {
-            if (!isPlaying) persistCurrentState()
+            if (isPlaying) {
+                startPlayTracker()
+            } else {
+                stopPlayTracker()
+                persistCurrentState()
+            }
         }
 
         override fun onMediaItemTransition(mediaItem: MediaItem?, reason: Int) {
+            val newTrackId = mediaItem?.mediaId?.toLongOrNull()
+            if (newTrackId != trackedTrackId || reason == Player.MEDIA_ITEM_TRANSITION_REASON_REPEAT) {
+                trackedTrackId = newTrackId
+                countedTrackId = null
+                accumulatedListenMs = 0L
+            }
             persistCurrentState()
         }
 
@@ -125,6 +145,7 @@ class PlaybackService : MediaSessionService() {
     override fun onCreate() {
         super.onCreate()
         playbackPreferences = PlaybackPreferences(this)
+        playStatsRepository = PlayStatsRepository(this)
 
         val audioAttributes = AudioAttributes.Builder()
             .setUsage(C.USAGE_MEDIA)
@@ -180,6 +201,7 @@ class PlaybackService : MediaSessionService() {
     }
 
     override fun onDestroy() {
+        stopPlayTracker()
         sleepTimerJob?.cancel()
         sleepTimerJob = null
         sleepTimerEndEpochMs = 0L
@@ -335,6 +357,7 @@ class PlaybackService : MediaSessionService() {
     private fun buildSessionExtras(): Bundle {
         val bundle = Bundle().apply {
             putLong(PlaybackCommands.EXTRA_SLEEP_TIMER_END_MS, sleepTimerEndEpochMs)
+            putLong(PlaybackCommands.EXTRA_STATS_VERSION, statsVersion)
         }
 
         val eq = equalizer
@@ -364,6 +387,55 @@ class PlaybackService : MediaSessionService() {
         }
 
         return bundle
+    }
+
+    private fun startPlayTracker() {
+        if (playTrackerJob?.isActive == true) return
+        val currentId = exoPlayer.currentMediaItem?.mediaId?.toLongOrNull()
+        if (currentId != trackedTrackId) {
+            trackedTrackId = currentId
+            countedTrackId = null
+            accumulatedListenMs = 0L
+        }
+
+        playTrackerJob = serviceScope.launch {
+            while (isActive) {
+                delay(1_000L)
+                mainHandler.post {
+                    val player = mediaSession?.player ?: return@post
+                    if (!player.isPlaying) return@post
+                    val trackId = player.currentMediaItem?.mediaId?.toLongOrNull() ?: return@post
+                    if (trackId != trackedTrackId) {
+                        trackedTrackId = trackId
+                        countedTrackId = null
+                        accumulatedListenMs = 0L
+                    }
+                    if (trackId == countedTrackId) return@post
+
+                    accumulatedListenMs += 1_000L
+                    val durationMs = player.duration.takeIf { it > 0L } ?: 60_000L
+                    val thresholdMs = minOf(
+                        30_000L,
+                        (durationMs / 2L).coerceAtLeast(5_000L),
+                    )
+                    if (accumulatedListenMs >= thresholdMs) {
+                        countedTrackId = trackId
+                        serviceScope.launch {
+                            playStatsRepository.recordPlay(trackId)
+                            mainHandler.post {
+                                statsVersion += 1L
+                                publishSessionExtras()
+                            }
+                        }
+                    }
+                }
+            }
+        }
+    }
+
+    private fun stopPlayTracker() {
+        playTrackerJob?.cancel()
+        playTrackerJob = null
     }
 
     private fun publishSessionExtras() {

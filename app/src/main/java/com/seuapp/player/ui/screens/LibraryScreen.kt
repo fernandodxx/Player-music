@@ -63,6 +63,9 @@ import androidx.compose.ui.text.style.TextAlign
 import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
 import com.seuapp.player.R
+import com.seuapp.player.data.SmartPlaylist
+import com.seuapp.player.data.SmartPlaylistEngine
+import com.seuapp.player.data.SmartPlaylistIcon
 import com.seuapp.player.data.Track
 import com.seuapp.player.ui.FolderItem
 import com.seuapp.player.ui.LibraryTab
@@ -87,12 +90,14 @@ fun LibraryScreen(
     onOpenFolder: (String) -> Unit,
     onCloseFolder: () -> Unit,
     onOpenPlaylist: (String) -> Unit,
+    onOpenSmartPlaylist: (String) -> Unit,
     onClosePlaylist: () -> Unit,
     onCreatePlaylist: (String) -> Unit,
     onCreatePlaylistAndAddTrack: (String, Long) -> Unit,
     onDeletePlaylist: (String) -> Unit,
     onAddTrackToPlaylist: (String, Long) -> Unit,
     onRemoveTrackFromPlaylist: (String, Long) -> Unit,
+    onToggleFavorite: (Long) -> Unit,
     onSearchActiveChange: (Boolean) -> Unit,
     onSearchQueryChange: (String) -> Unit,
     onTrackClick: (Track) -> Unit,
@@ -117,29 +122,41 @@ fun LibraryScreen(
 
     val isInsideFolder = uiState.selectedTab == LibraryTab.FOLDERS && uiState.selectedFolder != null
     val isShowingFolderList = uiState.selectedTab == LibraryTab.FOLDERS && uiState.selectedFolder == null
-    val isInsidePlaylist = uiState.selectedTab == LibraryTab.PLAYLISTS && uiState.selectedPlaylistId != null
-    val isShowingPlaylistList = uiState.selectedTab == LibraryTab.PLAYLISTS && uiState.selectedPlaylistId == null
-    val isDrilledDown = isInsideFolder || isInsidePlaylist
+    val isInsideManualPlaylist = uiState.selectedTab == LibraryTab.PLAYLISTS && uiState.selectedPlaylistId != null
+    val isInsideSmartPlaylist = uiState.selectedTab == LibraryTab.PLAYLISTS && uiState.selectedSmartPlaylistId != null
+    val isShowingPlaylistList = uiState.selectedTab == LibraryTab.PLAYLISTS &&
+        !isInsideManualPlaylist &&
+        !isInsideSmartPlaylist
+    val isDrilledDown = isInsideFolder || isInsideManualPlaylist || isInsideSmartPlaylist
 
     BackHandler(enabled = uiState.isSearchActive || isDrilledDown) {
         when {
             uiState.isSearchActive -> onSearchActiveChange(false)
             isInsideFolder -> onCloseFolder()
-            isInsidePlaylist -> onClosePlaylist()
+            isInsideManualPlaylist || isInsideSmartPlaylist -> onClosePlaylist()
         }
     }
 
     val headerTitle = when {
         isInsideFolder -> uiState.selectedFolder!!.substringAfterLast('/')
-        isInsidePlaylist -> uiState.selectedPlaylistName ?: "Playlist"
+        isInsideSmartPlaylist -> uiState.selectedSmartPlaylistName ?: "Playlist"
+        isInsideManualPlaylist -> uiState.selectedPlaylistName ?: "Playlist"
         else -> "Músicas"
     }
 
+    val headerSubtitle = when {
+        isInsideFolder -> uiState.selectedFolder
+        isInsideSmartPlaylist -> uiState.selectedSmartPlaylistSubtitle
+        else -> null
+    }
+
+    val totalPlaylistsCount = uiState.smartPlaylists.size + uiState.playlists.size
     val headerCount = when {
-        isInsideFolder -> formatTrackCount(uiState.visibleTracks.size)
-        isInsidePlaylist -> formatTrackCount(uiState.visibleTracks.size)
+        isInsideFolder || isInsideManualPlaylist || isInsideSmartPlaylist -> {
+            formatTrackCount(uiState.visibleTracks.size)
+        }
         isShowingFolderList -> formatFolderCount(uiState.folders.size)
-        isShowingPlaylistList -> formatPlaylistCount(uiState.playlists.size)
+        isShowingPlaylistList -> formatPlaylistCount(totalPlaylistsCount)
         else -> formatTrackCount(uiState.visibleTracks.size)
     }
 
@@ -161,7 +178,7 @@ fun LibraryScreen(
             OndaLibraryHeader(
                 title = headerTitle,
                 countLabel = headerCount,
-                subtitlePath = if (isInsideFolder) uiState.selectedFolder else null,
+                subtitlePath = headerSubtitle,
                 showBackButton = isDrilledDown,
                 showFilterPills = !isDrilledDown,
                 selectedTab = uiState.selectedTab,
@@ -198,18 +215,19 @@ fun LibraryScreen(
                     }
 
                     isShowingPlaylistList -> {
+                        val hasAnyVisible = uiState.smartPlaylists.isNotEmpty() || uiState.playlists.isNotEmpty()
                         when {
-                            uiState.allPlaylists.isEmpty() -> {
-                                EmptyLibraryState(
-                                    title = "Nenhuma playlist ainda",
-                                    description = "Toque no botão + para criar sua primeira playlist local ou adicione faixas direto pela biblioteca.",
-                                )
-                            }
-
-                            uiState.playlists.isEmpty() -> {
+                            !hasAnyVisible && uiState.searchQuery.isNotBlank() -> {
                                 EmptyLibraryState(
                                     title = "Nenhuma playlist encontrada",
                                     description = "Nenhuma playlist corresponde a \"${uiState.searchQuery.trim()}\".",
+                                )
+                            }
+
+                            !hasAnyVisible -> {
+                                EmptyLibraryState(
+                                    title = "Nenhuma playlist ainda",
+                                    description = "Adicione músicas ao celular para liberar playlists automáticas ou toque no + para criar uma playlist manual.",
                                 )
                             }
 
@@ -218,15 +236,52 @@ fun LibraryScreen(
                                     modifier = Modifier.fillMaxSize(),
                                     contentPadding = PaddingValues(top = 4.dp, bottom = listBottomPadding),
                                 ) {
-                                    items(
-                                        items = uiState.playlists,
-                                        key = { it.id },
-                                    ) { playlist ->
-                                        PlaylistRow(
-                                            playlist = playlist,
-                                            onClick = { onOpenPlaylist(playlist.id) },
-                                            onDeleteClick = { playlistToDelete = playlist },
-                                        )
+                                    if (uiState.smartPlaylists.isNotEmpty()) {
+                                        item(key = "section_smart") {
+                                            SectionLabel(text = "Automáticas")
+                                        }
+                                        items(
+                                            items = uiState.smartPlaylists,
+                                            key = { it.id },
+                                        ) { smartPlaylist ->
+                                            SmartPlaylistRow(
+                                                playlist = smartPlaylist,
+                                                onClick = { onOpenSmartPlaylist(smartPlaylist.id) },
+                                            )
+                                        }
+                                    }
+
+                                    if (uiState.playlists.isNotEmpty() || uiState.searchQuery.isBlank()) {
+                                        item(key = "section_manual") {
+                                            SectionLabel(
+                                                text = "Suas playlists",
+                                                modifier = Modifier.padding(
+                                                    top = if (uiState.smartPlaylists.isNotEmpty()) 14.dp else 0.dp,
+                                                ),
+                                            )
+                                        }
+                                    }
+
+                                    if (uiState.playlists.isNotEmpty()) {
+                                        items(
+                                            items = uiState.playlists,
+                                            key = { it.id },
+                                        ) { playlist ->
+                                            PlaylistRow(
+                                                playlist = playlist,
+                                                onClick = { onOpenPlaylist(playlist.id) },
+                                                onDeleteClick = { playlistToDelete = playlist },
+                                            )
+                                        }
+                                    } else if (uiState.searchQuery.isBlank()) {
+                                        item(key = "manual_empty_hint") {
+                                            Text(
+                                                text = "Toque no botão + para criar uma playlist manual.",
+                                                style = MaterialTheme.typography.bodySmall,
+                                                color = OndaColors.OnSurfaceVariant,
+                                                modifier = Modifier.padding(horizontal = 20.dp, vertical = 12.dp),
+                                            )
+                                        }
                                     }
                                 }
                             }
@@ -265,7 +320,7 @@ fun LibraryScreen(
                     }
 
                     uiState.visibleTracks.isEmpty() -> {
-                        if (isInsidePlaylist && uiState.searchQuery.isBlank()) {
+                        if ((isInsideManualPlaylist || isInsideSmartPlaylist) && uiState.searchQuery.isBlank()) {
                             EmptyLibraryState(
                                 title = "Playlist vazia",
                                 description = "Adicione faixas tocando no ícone de playlist ao lado de qualquer música na biblioteca.",
@@ -287,33 +342,52 @@ fun LibraryScreen(
                                 items = uiState.visibleTracks,
                                 key = { it.id },
                             ) { track ->
-                                if (isInsidePlaylist) {
-                                    val playlistId = uiState.selectedPlaylistId!!
-                                    TrackItem(
-                                        track = track,
-                                        isCurrentTrack = uiState.currentTrack?.id == track.id,
-                                        isPlaying = uiState.isPlaying,
-                                        getCachedArtwork = getCachedArtwork,
-                                        loadArtwork = loadArtwork,
-                                        onClick = { onTrackClick(track) },
-                                        trailingActionIcon = R.drawable.ic_close,
-                                        trailingActionDescription = "Remover da playlist",
-                                        onTrailingActionClick = {
-                                            onRemoveTrackFromPlaylist(playlistId, track.id)
-                                        },
-                                    )
-                                } else {
-                                    TrackItem(
-                                        track = track,
-                                        isCurrentTrack = uiState.currentTrack?.id == track.id,
-                                        isPlaying = uiState.isPlaying,
-                                        getCachedArtwork = getCachedArtwork,
-                                        loadArtwork = loadArtwork,
-                                        onClick = { onTrackClick(track) },
-                                        trailingActionIcon = R.drawable.ic_playlist_add,
-                                        trailingActionDescription = "Adicionar à playlist",
-                                        onTrailingActionClick = { trackForPlaylistDialog = track },
-                                    )
+                                when {
+                                    isInsideManualPlaylist -> {
+                                        val playlistId = uiState.selectedPlaylistId!!
+                                        TrackItem(
+                                            track = track,
+                                            isCurrentTrack = uiState.currentTrack?.id == track.id,
+                                            isPlaying = uiState.isPlaying,
+                                            getCachedArtwork = getCachedArtwork,
+                                            loadArtwork = loadArtwork,
+                                            onClick = { onTrackClick(track) },
+                                            trailingActionIcon = R.drawable.ic_close,
+                                            trailingActionDescription = "Remover da playlist",
+                                            onTrailingActionClick = {
+                                                onRemoveTrackFromPlaylist(playlistId, track.id)
+                                            },
+                                        )
+                                    }
+
+                                    uiState.selectedSmartPlaylistId == SmartPlaylistEngine.ID_FAVORITES -> {
+                                        TrackItem(
+                                            track = track,
+                                            isCurrentTrack = uiState.currentTrack?.id == track.id,
+                                            isPlaying = uiState.isPlaying,
+                                            getCachedArtwork = getCachedArtwork,
+                                            loadArtwork = loadArtwork,
+                                            onClick = { onTrackClick(track) },
+                                            trailingActionIcon = R.drawable.ic_favorite,
+                                            trailingActionDescription = "Remover das favoritas",
+                                            trailingActionTint = OndaColors.Error,
+                                            onTrailingActionClick = { onToggleFavorite(track.id) },
+                                        )
+                                    }
+
+                                    else -> {
+                                        TrackItem(
+                                            track = track,
+                                            isCurrentTrack = uiState.currentTrack?.id == track.id,
+                                            isPlaying = uiState.isPlaying,
+                                            getCachedArtwork = getCachedArtwork,
+                                            loadArtwork = loadArtwork,
+                                            onClick = { onTrackClick(track) },
+                                            trailingActionIcon = R.drawable.ic_playlist_add,
+                                            trailingActionDescription = "Adicionar à playlist",
+                                            onTrailingActionClick = { trackForPlaylistDialog = track },
+                                        )
+                                    }
                                 }
                             }
                         }
@@ -378,6 +452,7 @@ fun LibraryScreen(
                 repeatMode = uiState.repeatMode,
                 sleepTimerRemainingMs = uiState.sleepTimerRemainingMs,
                 equalizerEnabled = uiState.equalizer.enabled,
+                isFavorite = uiState.isCurrentTrackFavorite,
                 getCachedArtwork = getCachedArtwork,
                 loadArtwork = loadArtwork,
                 onTogglePlayPause = onTogglePlayPause,
@@ -386,6 +461,7 @@ fun LibraryScreen(
                 onSeek = onSeek,
                 onToggleShuffle = onToggleShuffle,
                 onCycleRepeatMode = onCycleRepeatMode,
+                onToggleFavorite = { onToggleFavorite(currentTrack.id) },
                 onAddToPlaylistClick = { trackForPlaylistDialog = currentTrack },
                 onSleepTimerClick = { showSleepTimerDialog = true },
                 onEqualizerClick = { showEqualizerDialog = true },
@@ -460,6 +536,96 @@ fun LibraryScreen(
             onSelectPreset = onSelectEqualizerPreset,
             onBandLevelChange = onSetEqualizerBandLevel,
             onDismiss = { showEqualizerDialog = false },
+        )
+    }
+}
+
+@Composable
+private fun SectionLabel(
+    text: String,
+    modifier: Modifier = Modifier,
+) {
+    Text(
+        text = text.uppercase(),
+        style = MaterialTheme.typography.labelSmall,
+        color = OndaColors.OnSurfaceVariant,
+        modifier = modifier.padding(horizontal = 20.dp, vertical = 8.dp),
+    )
+}
+
+@Composable
+private fun SmartPlaylistRow(
+    playlist: SmartPlaylist,
+    onClick: () -> Unit,
+) {
+    val iconRes = when (playlist.icon) {
+        SmartPlaylistIcon.FAVORITES -> R.drawable.ic_favorite
+        SmartPlaylistIcon.NEW -> R.drawable.ic_new_releases
+        SmartPlaylistIcon.DAILY_MIX -> R.drawable.ic_auto_awesome
+        SmartPlaylistIcon.MOST_PLAYED -> R.drawable.ic_whatshot
+        SmartPlaylistIcon.RECENT -> R.drawable.ic_history
+        SmartPlaylistIcon.FORGOTTEN -> R.drawable.ic_explore
+        SmartPlaylistIcon.LONG_SETS -> R.drawable.ic_schedule
+        SmartPlaylistIcon.GENRE -> R.drawable.ic_tag
+    }
+    val iconTint = if (playlist.icon == SmartPlaylistIcon.FAVORITES) {
+        OndaColors.Error
+    } else {
+        OndaColors.Primary
+    }
+
+    val rowShape = RoundedCornerShape(16.dp)
+    Row(
+        modifier = Modifier
+            .fillMaxWidth()
+            .padding(horizontal = 8.dp, vertical = 2.dp)
+            .clip(rowShape)
+            .clickable(onClick = onClick)
+            .padding(horizontal = 12.dp, vertical = 8.dp),
+        verticalAlignment = Alignment.CenterVertically,
+    ) {
+        Surface(
+            modifier = Modifier.size(52.dp),
+            shape = RoundedCornerShape(10.dp),
+            color = iconTint.copy(alpha = 0.14f),
+            border = BorderStroke(1.dp, iconTint.copy(alpha = 0.25f)),
+        ) {
+            Box(contentAlignment = Alignment.Center) {
+                Icon(
+                    painter = painterResource(iconRes),
+                    contentDescription = null,
+                    tint = iconTint,
+                    modifier = Modifier.size(24.dp),
+                )
+            }
+        }
+
+        Spacer(modifier = Modifier.width(12.dp))
+
+        Column(modifier = Modifier.weight(1f)) {
+            Text(
+                text = playlist.name,
+                style = MaterialTheme.typography.titleMedium,
+                color = OndaColors.OnSurface,
+                maxLines = 1,
+                overflow = TextOverflow.Ellipsis,
+            )
+            Spacer(modifier = Modifier.height(1.dp))
+            Text(
+                text = playlist.subtitle,
+                style = MaterialTheme.typography.bodySmall,
+                color = OndaColors.OnSurfaceVariant,
+                maxLines = 1,
+                overflow = TextOverflow.Ellipsis,
+            )
+        }
+
+        Spacer(modifier = Modifier.width(10.dp))
+
+        Text(
+            text = formatTrackCount(playlist.tracks.size),
+            style = MaterialTheme.typography.labelSmall.copy(fontFeatureSettings = "tnum"),
+            color = OndaColors.OnSurfaceVariant,
         )
     }
 }

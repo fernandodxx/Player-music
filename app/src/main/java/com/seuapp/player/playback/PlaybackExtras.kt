@@ -42,6 +42,7 @@ object PlaybackCommands {
     const val ARG_EQ_PRESET_INDEX = "eq_preset_index"
 
     const val EXTRA_SLEEP_TIMER_END_MS = "sleep_timer_end_ms"
+    const val EXTRA_STATS_VERSION = "stats_version"
     const val EXTRA_EQ_AVAILABLE = "eq_available"
     const val EXTRA_EQ_ENABLED = "eq_enabled"
     const val EXTRA_EQ_MIN_MB = "eq_min_mb"

@@ -10,4 +10,7 @@ data class Track(
     val duration: Long,
     val albumArtUri: Uri,
     val folder: String,
+    val album: String = "",
+    val genre: String = "",
+    val dateAddedSec: Long = 0L,
 )
