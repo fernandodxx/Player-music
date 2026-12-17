@@ -7,6 +7,8 @@ import androidx.compose.animation.fadeIn
 import androidx.compose.animation.fadeOut
 import androidx.compose.animation.slideInVertically
 import androidx.compose.animation.slideOutVertically
+import androidx.compose.foundation.BorderStroke
+import androidx.compose.foundation.background
 import androidx.compose.foundation.clickable
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
@@ -14,15 +16,21 @@ import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.PaddingValues
 import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.Spacer
+import androidx.compose.foundation.layout.WindowInsets
+import androidx.compose.foundation.layout.asPaddingValues
 import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.height
+import androidx.compose.foundation.layout.navigationBars
+import androidx.compose.foundation.layout.navigationBarsPadding
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.size
+import androidx.compose.foundation.layout.statusBarsPadding
 import androidx.compose.foundation.layout.width
 import androidx.compose.foundation.lazy.LazyColumn
 import androidx.compose.foundation.lazy.items
 import androidx.compose.foundation.rememberScrollState
+import androidx.compose.foundation.shape.CircleShape
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.foundation.text.BasicTextField
 import androidx.compose.foundation.verticalScroll
@@ -33,13 +41,9 @@ import androidx.compose.material3.FloatingActionButton
 import androidx.compose.material3.Icon
 import androidx.compose.material3.IconButton
 import androidx.compose.material3.MaterialTheme
-import androidx.compose.material3.PrimaryTabRow
-import androidx.compose.material3.Scaffold
 import androidx.compose.material3.Surface
-import androidx.compose.material3.Tab
 import androidx.compose.material3.Text
 import androidx.compose.material3.TextButton
-import androidx.compose.material3.TopAppBar
 import androidx.compose.material3.pulltorefresh.PullToRefreshBox
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.LaunchedEffect
@@ -50,11 +54,11 @@ import androidx.compose.runtime.saveable.rememberSaveable
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
+import androidx.compose.ui.draw.clip
 import androidx.compose.ui.focus.FocusRequester
 import androidx.compose.ui.focus.focusRequester
 import androidx.compose.ui.graphics.SolidColor
 import androidx.compose.ui.res.painterResource
-import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.style.TextAlign
 import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
@@ -71,6 +75,7 @@ import com.seuapp.player.ui.components.FullPlayerSheet
 import com.seuapp.player.ui.components.MiniPlayer
 import com.seuapp.player.ui.components.SleepTimerDialog
 import com.seuapp.player.ui.components.TrackItem
+import com.seuapp.player.ui.theme.OndaColors
 
 @OptIn(ExperimentalMaterial3Api::class)
 @Composable
@@ -127,229 +132,235 @@ fun LibraryScreen(
     val headerTitle = when {
         isInsideFolder -> uiState.selectedFolder!!.substringAfterLast('/')
         isInsidePlaylist -> uiState.selectedPlaylistName ?: "Playlist"
-        else -> "Player"
+        else -> "Músicas"
     }
 
-    val headerSubtitle = when {
-        isInsideFolder -> "${formatTrackCount(uiState.visibleTracks.size)} · ${uiState.selectedFolder}"
+    val headerCount = when {
+        isInsideFolder -> formatTrackCount(uiState.visibleTracks.size)
         isInsidePlaylist -> formatTrackCount(uiState.visibleTracks.size)
         isShowingFolderList -> formatFolderCount(uiState.folders.size)
         isShowingPlaylistList -> formatPlaylistCount(uiState.playlists.size)
         else -> formatTrackCount(uiState.visibleTracks.size)
     }
 
-    Scaffold(
-        topBar = {
-            Column {
-                LibraryTopBar(
-                    title = headerTitle,
-                    subtitle = headerSubtitle,
-                    showBackButton = isDrilledDown,
-                    isSearchActive = uiState.isSearchActive,
-                    searchQuery = uiState.searchQuery,
-                    searchPlaceholder = when {
-                        isShowingFolderList -> "Buscar pasta..."
-                        isShowingPlaylistList -> "Buscar playlist..."
-                        else -> "Buscar música ou artista..."
-                    },
-                    onBackClick = {
-                        if (isInsideFolder) onCloseFolder() else onClosePlaylist()
-                    },
-                    onSearchActiveChange = onSearchActiveChange,
-                    onSearchQueryChange = onSearchQueryChange,
-                )
+    val navBarBottomPadding = WindowInsets.navigationBars.asPaddingValues().calculateBottomPadding()
+    val hasMiniPlayer = uiState.currentTrack != null
+    val listBottomPadding = navBarBottomPadding + when {
+        hasMiniPlayer && isShowingPlaylistList -> 168.dp
+        hasMiniPlayer -> 108.dp
+        isShowingPlaylistList -> 96.dp
+        else -> 24.dp
+    }
 
-                if (!isDrilledDown) {
-                    PrimaryTabRow(
-                        selectedTabIndex = uiState.selectedTab.ordinal,
-                    ) {
-                        Tab(
-                            selected = uiState.selectedTab == LibraryTab.ALL,
-                            onClick = { onSelectTab(LibraryTab.ALL) },
-                            text = { Text("Todas") },
-                        )
-                        Tab(
-                            selected = uiState.selectedTab == LibraryTab.FOLDERS,
-                            onClick = { onSelectTab(LibraryTab.FOLDERS) },
-                            text = { Text("Pastas") },
-                        )
-                        Tab(
-                            selected = uiState.selectedTab == LibraryTab.PLAYLISTS,
-                            onClick = { onSelectTab(LibraryTab.PLAYLISTS) },
-                            text = { Text("Playlists") },
-                        )
-                    }
-                }
-            }
-        },
-        floatingActionButton = {
-            if (isShowingPlaylistList) {
-                FloatingActionButton(
-                    onClick = { showCreatePlaylistDialog = true },
-                ) {
-                    Icon(
-                        painter = painterResource(R.drawable.ic_add),
-                        contentDescription = "Nova playlist",
-                    )
-                }
-            }
-        },
-        bottomBar = {
-            AnimatedVisibility(
-                visible = uiState.currentTrack != null,
-                enter = slideInVertically { it } + fadeIn(),
-                exit = slideOutVertically { it } + fadeOut(),
+    Box(
+        modifier = Modifier
+            .fillMaxSize()
+            .background(OndaColors.Surface),
+    ) {
+        Column(modifier = Modifier.fillMaxSize()) {
+            OndaLibraryHeader(
+                title = headerTitle,
+                countLabel = headerCount,
+                subtitlePath = if (isInsideFolder) uiState.selectedFolder else null,
+                showBackButton = isDrilledDown,
+                showFilterPills = !isDrilledDown,
+                selectedTab = uiState.selectedTab,
+                isSearchActive = uiState.isSearchActive,
+                searchQuery = uiState.searchQuery,
+                searchPlaceholder = when {
+                    isShowingFolderList -> "Buscar pasta..."
+                    isShowingPlaylistList -> "Buscar playlist..."
+                    else -> "Buscar música ou artista..."
+                },
+                onBackClick = {
+                    if (isInsideFolder) onCloseFolder() else onClosePlaylist()
+                },
+                onSelectTab = onSelectTab,
+                onSearchActiveChange = onSearchActiveChange,
+                onSearchQueryChange = onSearchQueryChange,
+            )
+
+            PullToRefreshBox(
+                isRefreshing = uiState.isRefreshing,
+                onRefresh = onRefresh,
+                modifier = Modifier
+                    .fillMaxWidth()
+                    .weight(1f),
             ) {
-                uiState.currentTrack?.let { currentTrack ->
-                    MiniPlayer(
-                        track = currentTrack,
-                        isPlaying = uiState.isPlaying,
-                        progress = uiState.progress,
-                        getCachedArtwork = getCachedArtwork,
-                        loadArtwork = loadArtwork,
-                        onTogglePlayPause = onTogglePlayPause,
-                        onExpand = { showFullPlayer = true },
-                    )
-                }
-            }
-        },
-    ) { innerPadding ->
-        PullToRefreshBox(
-            isRefreshing = uiState.isRefreshing,
-            onRefresh = onRefresh,
-            modifier = Modifier
-                .fillMaxSize()
-                .padding(innerPadding),
-        ) {
-            when {
-                uiState.isLoading && uiState.tracks.isEmpty() -> {
-                    Box(
-                        modifier = Modifier.fillMaxSize(),
-                        contentAlignment = Alignment.Center,
-                    ) {
-                        CircularProgressIndicator()
+                when {
+                    uiState.isLoading && uiState.tracks.isEmpty() -> {
+                        Box(
+                            modifier = Modifier.fillMaxSize(),
+                            contentAlignment = Alignment.Center,
+                        ) {
+                            CircularProgressIndicator(color = OndaColors.Primary)
+                        }
                     }
-                }
 
-                isShowingPlaylistList -> {
-                    when {
-                        uiState.allPlaylists.isEmpty() -> {
-                            EmptyLibraryState(
-                                title = "Nenhuma playlist ainda",
-                                description = "Toque no botão + para criar sua primeira playlist local ou adicione músicas direto pela biblioteca.",
-                            )
+                    isShowingPlaylistList -> {
+                        when {
+                            uiState.allPlaylists.isEmpty() -> {
+                                EmptyLibraryState(
+                                    title = "Nenhuma playlist ainda",
+                                    description = "Toque no botão + para criar sua primeira playlist local ou adicione faixas direto pela biblioteca.",
+                                )
+                            }
+
+                            uiState.playlists.isEmpty() -> {
+                                EmptyLibraryState(
+                                    title = "Nenhuma playlist encontrada",
+                                    description = "Nenhuma playlist corresponde a \"${uiState.searchQuery.trim()}\".",
+                                )
+                            }
+
+                            else -> {
+                                LazyColumn(
+                                    modifier = Modifier.fillMaxSize(),
+                                    contentPadding = PaddingValues(top = 4.dp, bottom = listBottomPadding),
+                                ) {
+                                    items(
+                                        items = uiState.playlists,
+                                        key = { it.id },
+                                    ) { playlist ->
+                                        PlaylistRow(
+                                            playlist = playlist,
+                                            onClick = { onOpenPlaylist(playlist.id) },
+                                            onDeleteClick = { playlistToDelete = playlist },
+                                        )
+                                    }
+                                }
+                            }
                         }
+                    }
 
-                        uiState.playlists.isEmpty() -> {
+                    uiState.tracks.isEmpty() -> {
+                        EmptyLibraryState(
+                            title = "Nenhuma música encontrada",
+                            description = "Adicione arquivos de áudio nas pastas Music ou Download e arraste para baixo para atualizar.",
+                        )
+                    }
+
+                    isShowingFolderList -> {
+                        if (uiState.folders.isEmpty()) {
                             EmptyLibraryState(
-                                title = "Nenhuma playlist encontrada",
-                                description = "Nenhuma playlist corresponde a \"${uiState.searchQuery.trim()}\".",
+                                title = "Nenhuma pasta encontrada",
+                                description = "Nenhuma pasta corresponde a \"${uiState.searchQuery.trim()}\".",
                             )
-                        }
-
-                        else -> {
+                        } else {
                             LazyColumn(
                                 modifier = Modifier.fillMaxSize(),
-                                contentPadding = PaddingValues(top = 4.dp, bottom = 84.dp),
+                                contentPadding = PaddingValues(top = 4.dp, bottom = listBottomPadding),
                             ) {
                                 items(
-                                    items = uiState.playlists,
-                                    key = { it.id },
-                                ) { playlist ->
-                                    PlaylistRow(
-                                        playlist = playlist,
-                                        onClick = { onOpenPlaylist(playlist.id) },
-                                        onDeleteClick = { playlistToDelete = playlist },
+                                    items = uiState.folders,
+                                    key = { it.path },
+                                ) { folder ->
+                                    FolderRow(
+                                        folder = folder,
+                                        onClick = { onOpenFolder(folder.path) },
+                                    )
+                                }
+                            }
+                        }
+                    }
+
+                    uiState.visibleTracks.isEmpty() -> {
+                        if (isInsidePlaylist && uiState.searchQuery.isBlank()) {
+                            EmptyLibraryState(
+                                title = "Playlist vazia",
+                                description = "Adicione faixas tocando no ícone de playlist ao lado de qualquer música na biblioteca.",
+                            )
+                        } else {
+                            EmptyLibraryState(
+                                title = "Nenhum resultado",
+                                description = "Nenhuma faixa corresponde a \"${uiState.searchQuery.trim()}\".",
+                            )
+                        }
+                    }
+
+                    else -> {
+                        LazyColumn(
+                            modifier = Modifier.fillMaxSize(),
+                            contentPadding = PaddingValues(top = 4.dp, bottom = listBottomPadding),
+                        ) {
+                            items(
+                                items = uiState.visibleTracks,
+                                key = { it.id },
+                            ) { track ->
+                                if (isInsidePlaylist) {
+                                    val playlistId = uiState.selectedPlaylistId!!
+                                    TrackItem(
+                                        track = track,
+                                        isCurrentTrack = uiState.currentTrack?.id == track.id,
+                                        isPlaying = uiState.isPlaying,
+                                        getCachedArtwork = getCachedArtwork,
+                                        loadArtwork = loadArtwork,
+                                        onClick = { onTrackClick(track) },
+                                        trailingActionIcon = R.drawable.ic_close,
+                                        trailingActionDescription = "Remover da playlist",
+                                        onTrailingActionClick = {
+                                            onRemoveTrackFromPlaylist(playlistId, track.id)
+                                        },
+                                    )
+                                } else {
+                                    TrackItem(
+                                        track = track,
+                                        isCurrentTrack = uiState.currentTrack?.id == track.id,
+                                        isPlaying = uiState.isPlaying,
+                                        getCachedArtwork = getCachedArtwork,
+                                        loadArtwork = loadArtwork,
+                                        onClick = { onTrackClick(track) },
+                                        trailingActionIcon = R.drawable.ic_playlist_add,
+                                        trailingActionDescription = "Adicionar à playlist",
+                                        onTrailingActionClick = { trackForPlaylistDialog = track },
                                     )
                                 }
                             }
                         }
                     }
                 }
+            }
+        }
 
-                uiState.tracks.isEmpty() -> {
-                    EmptyLibraryState(
-                        title = "Nenhuma música encontrada",
-                        description = "Adicione arquivos de áudio nas pastas Music ou Download e arraste para baixo para atualizar.",
-                    )
-                }
+        // Expressive Squircle FAB on Playlists tab
+        if (isShowingPlaylistList) {
+            FloatingActionButton(
+                onClick = { showCreatePlaylistDialog = true },
+                shape = RoundedCornerShape(16.dp),
+                containerColor = OndaColors.Primary,
+                contentColor = OndaColors.OnPrimary,
+                modifier = Modifier
+                    .align(Alignment.BottomEnd)
+                    .navigationBarsPadding()
+                    .padding(
+                        end = 16.dp,
+                        bottom = if (hasMiniPlayer) 92.dp else 16.dp,
+                    ),
+            ) {
+                Icon(
+                    painter = painterResource(R.drawable.ic_add),
+                    contentDescription = "Nova playlist",
+                )
+            }
+        }
 
-                isShowingFolderList -> {
-                    if (uiState.folders.isEmpty()) {
-                        EmptyLibraryState(
-                            title = "Nenhuma pasta encontrada",
-                            description = "Nenhuma pasta corresponde a \"${uiState.searchQuery.trim()}\".",
-                        )
-                    } else {
-                        LazyColumn(
-                            modifier = Modifier.fillMaxSize(),
-                            contentPadding = PaddingValues(vertical = 4.dp),
-                        ) {
-                            items(
-                                items = uiState.folders,
-                                key = { it.path },
-                            ) { folder ->
-                                FolderRow(
-                                    folder = folder,
-                                    onClick = { onOpenFolder(folder.path) },
-                                )
-                            }
-                        }
-                    }
-                }
-
-                uiState.visibleTracks.isEmpty() -> {
-                    if (isInsidePlaylist && uiState.searchQuery.isBlank()) {
-                        EmptyLibraryState(
-                            title = "Playlist vazia",
-                            description = "Adicione músicas a esta playlist tocando no ícone de playlist ao lado de qualquer faixa na aba Todas ou Pastas.",
-                        )
-                    } else {
-                        EmptyLibraryState(
-                            title = "Nenhum resultado",
-                            description = "Nenhuma música corresponde a \"${uiState.searchQuery.trim()}\".",
-                        )
-                    }
-                }
-
-                else -> {
-                    LazyColumn(
-                        modifier = Modifier.fillMaxSize(),
-                        contentPadding = PaddingValues(vertical = 4.dp),
-                    ) {
-                        items(
-                            items = uiState.visibleTracks,
-                            key = { it.id },
-                        ) { track ->
-                            if (isInsidePlaylist) {
-                                val playlistId = uiState.selectedPlaylistId!!
-                                TrackItem(
-                                    track = track,
-                                    isCurrentTrack = uiState.currentTrack?.id == track.id,
-                                    getCachedArtwork = getCachedArtwork,
-                                    loadArtwork = loadArtwork,
-                                    onClick = { onTrackClick(track) },
-                                    trailingActionIcon = R.drawable.ic_close,
-                                    trailingActionDescription = "Remover da playlist",
-                                    onTrailingActionClick = {
-                                        onRemoveTrackFromPlaylist(playlistId, track.id)
-                                    },
-                                )
-                            } else {
-                                TrackItem(
-                                    track = track,
-                                    isCurrentTrack = uiState.currentTrack?.id == track.id,
-                                    getCachedArtwork = getCachedArtwork,
-                                    loadArtwork = loadArtwork,
-                                    onClick = { onTrackClick(track) },
-                                    trailingActionIcon = R.drawable.ic_playlist_add,
-                                    trailingActionDescription = "Adicionar à playlist",
-                                    onTrailingActionClick = { trackForPlaylistDialog = track },
-                                )
-                            }
-                        }
-                    }
-                }
+        // Floating Translucent Frosted-Glass Mini-Player
+        AnimatedVisibility(
+            visible = hasMiniPlayer,
+            enter = slideInVertically { it } + fadeIn(),
+            exit = slideOutVertically { it } + fadeOut(),
+            modifier = Modifier.align(Alignment.BottomCenter),
+        ) {
+            uiState.currentTrack?.let { currentTrack ->
+                MiniPlayer(
+                    track = currentTrack,
+                    isPlaying = uiState.isPlaying,
+                    progress = uiState.progress,
+                    getCachedArtwork = getCachedArtwork,
+                    loadArtwork = loadArtwork,
+                    onTogglePlayPause = onTogglePlayPause,
+                    onExpand = { showFullPlayer = true },
+                )
             }
         }
     }
@@ -408,6 +419,10 @@ fun LibraryScreen(
     playlistToDelete?.let { playlist ->
         AlertDialog(
             onDismissRequest = { playlistToDelete = null },
+            shape = RoundedCornerShape(24.dp),
+            containerColor = OndaColors.SurfaceContainer,
+            titleContentColor = OndaColors.OnSurface,
+            textContentColor = OndaColors.OnSurfaceVariant,
             title = { Text("Excluir playlist?") },
             text = {
                 Text("A playlist \"${playlist.name}\" será removida. Seus arquivos de música não serão apagados.")
@@ -419,12 +434,12 @@ fun LibraryScreen(
                         playlistToDelete = null
                     },
                 ) {
-                    Text("Excluir")
+                    Text("Excluir", color = OndaColors.Error)
                 }
             },
             dismissButton = {
                 TextButton(onClick = { playlistToDelete = null }) {
-                    Text("Cancelar")
+                    Text("Cancelar", color = OndaColors.OnSurfaceVariant)
                 }
             },
         )
@@ -449,111 +464,215 @@ fun LibraryScreen(
     }
 }
 
-@OptIn(ExperimentalMaterial3Api::class)
 @Composable
-private fun LibraryTopBar(
+private fun OndaLibraryHeader(
     title: String,
-    subtitle: String,
+    countLabel: String,
+    subtitlePath: String?,
     showBackButton: Boolean,
+    showFilterPills: Boolean,
+    selectedTab: LibraryTab,
     isSearchActive: Boolean,
     searchQuery: String,
     searchPlaceholder: String,
     onBackClick: () -> Unit,
+    onSelectTab: (LibraryTab) -> Unit,
     onSearchActiveChange: (Boolean) -> Unit,
     onSearchQueryChange: (String) -> Unit,
 ) {
-    if (isSearchActive) {
-        val focusRequester = remember { FocusRequester() }
-        LaunchedEffect(Unit) {
-            focusRequester.requestFocus()
-        }
+    Column(
+        modifier = Modifier
+            .fillMaxWidth()
+            .background(OndaColors.Surface.copy(alpha = 0.94f))
+            .statusBarsPadding()
+            .padding(horizontal = 16.dp)
+            .padding(top = 12.dp, bottom = 10.dp),
+    ) {
+        if (isSearchActive) {
+            val focusRequester = remember { FocusRequester() }
+            LaunchedEffect(Unit) {
+                focusRequester.requestFocus()
+            }
 
-        TopAppBar(
-            navigationIcon = {
-                IconButton(onClick = { onSearchActiveChange(false) }) {
-                    Icon(
-                        painter = painterResource(R.drawable.ic_arrow_back),
-                        contentDescription = "Fechar busca",
-                    )
-                }
-            },
-            title = {
-                Box(
-                    modifier = Modifier.fillMaxWidth(),
-                    contentAlignment = Alignment.CenterStart,
+            Surface(
+                modifier = Modifier.fillMaxWidth(),
+                shape = RoundedCornerShape(16.dp),
+                color = OndaColors.SurfaceContainer,
+                border = BorderStroke(1.dp, OndaColors.OnSurface.copy(alpha = 0.10f)),
+            ) {
+                Row(
+                    modifier = Modifier
+                        .fillMaxWidth()
+                        .padding(horizontal = 4.dp, vertical = 2.dp),
+                    verticalAlignment = Alignment.CenterVertically,
                 ) {
-                    if (searchQuery.isEmpty()) {
+                    IconButton(onClick = { onSearchActiveChange(false) }) {
+                        Icon(
+                            painter = painterResource(R.drawable.ic_arrow_back),
+                            contentDescription = "Fechar busca",
+                            tint = OndaColors.OnSurface,
+                        )
+                    }
+
+                    Box(
+                        modifier = Modifier.weight(1f),
+                        contentAlignment = Alignment.CenterStart,
+                    ) {
+                        if (searchQuery.isEmpty()) {
+                            Text(
+                                text = searchPlaceholder,
+                                style = MaterialTheme.typography.bodyMedium,
+                                color = OndaColors.OnSurfaceVariant,
+                                maxLines = 1,
+                                overflow = TextOverflow.Ellipsis,
+                            )
+                        }
+                        BasicTextField(
+                            value = searchQuery,
+                            onValueChange = onSearchQueryChange,
+                            singleLine = true,
+                            textStyle = MaterialTheme.typography.bodyMedium.copy(
+                                color = OndaColors.OnSurface,
+                            ),
+                            cursorBrush = SolidColor(OndaColors.Primary),
+                            modifier = Modifier
+                                .fillMaxWidth()
+                                .focusRequester(focusRequester),
+                        )
+                    }
+
+                    if (searchQuery.isNotEmpty()) {
+                        IconButton(onClick = { onSearchQueryChange("") }) {
+                            Icon(
+                                painter = painterResource(R.drawable.ic_close),
+                                contentDescription = "Limpar busca",
+                                tint = OndaColors.OnSurfaceVariant,
+                            )
+                        }
+                    }
+                }
+            }
+        } else {
+            Row(
+                modifier = Modifier.fillMaxWidth(),
+                verticalAlignment = Alignment.CenterVertically,
+            ) {
+                if (showBackButton) {
+                    IconButton(
+                        onClick = onBackClick,
+                        modifier = Modifier.size(40.dp),
+                    ) {
+                        Icon(
+                            painter = painterResource(R.drawable.ic_arrow_back),
+                            contentDescription = "Voltar",
+                            tint = OndaColors.OnSurface,
+                        )
+                    }
+                    Spacer(modifier = Modifier.width(6.dp))
+                }
+
+                Column(modifier = Modifier.weight(1f)) {
+                    Text(
+                        text = title,
+                        style = if (showBackButton) {
+                            MaterialTheme.typography.headlineMedium
+                        } else {
+                            MaterialTheme.typography.displaySmall
+                        },
+                        color = OndaColors.OnSurface,
+                        maxLines = 1,
+                        overflow = TextOverflow.Ellipsis,
+                    )
+                    if (subtitlePath != null) {
                         Text(
-                            text = searchPlaceholder,
-                            style = MaterialTheme.typography.bodyLarge,
-                            color = MaterialTheme.colorScheme.onSurfaceVariant,
+                            text = subtitlePath,
+                            style = MaterialTheme.typography.labelSmall,
+                            color = OndaColors.OnSurfaceVariant,
                             maxLines = 1,
                             overflow = TextOverflow.Ellipsis,
                         )
                     }
-                    BasicTextField(
-                        value = searchQuery,
-                        onValueChange = onSearchQueryChange,
-                        singleLine = true,
-                        textStyle = MaterialTheme.typography.bodyLarge.copy(
-                            color = MaterialTheme.colorScheme.onSurface,
-                        ),
-                        cursorBrush = SolidColor(MaterialTheme.colorScheme.primary),
-                        modifier = Modifier
-                            .fillMaxWidth()
-                            .focusRequester(focusRequester),
-                    )
                 }
-            },
-            actions = {
-                if (searchQuery.isNotEmpty()) {
-                    IconButton(onClick = { onSearchQueryChange("") }) {
-                        Icon(
-                            painter = painterResource(R.drawable.ic_close),
-                            contentDescription = "Limpar busca",
-                        )
-                    }
-                }
-            },
-        )
-    } else {
-        TopAppBar(
-            navigationIcon = {
-                if (showBackButton) {
-                    IconButton(onClick = onBackClick) {
-                        Icon(
-                            painter = painterResource(R.drawable.ic_arrow_back),
-                            contentDescription = "Voltar",
-                        )
-                    }
-                }
-            },
-            title = {
-                Column {
-                    Text(
-                        text = title,
-                        style = MaterialTheme.typography.titleLarge,
-                        fontWeight = FontWeight.SemiBold,
-                        maxLines = 1,
-                        overflow = TextOverflow.Ellipsis,
-                    )
-                    Text(
-                        text = subtitle,
-                        style = MaterialTheme.typography.bodySmall,
-                        color = MaterialTheme.colorScheme.onSurfaceVariant,
-                        maxLines = 1,
-                        overflow = TextOverflow.Ellipsis,
-                    )
-                }
-            },
-            actions = {
-                IconButton(onClick = { onSearchActiveChange(true) }) {
+
+                Spacer(modifier = Modifier.width(8.dp))
+
+                Text(
+                    text = countLabel,
+                    style = MaterialTheme.typography.labelSmall.copy(fontFeatureSettings = "tnum"),
+                    color = OndaColors.OnSurfaceVariant,
+                )
+
+                Spacer(modifier = Modifier.width(4.dp))
+
+                IconButton(
+                    onClick = { onSearchActiveChange(true) },
+                    modifier = Modifier.size(40.dp),
+                ) {
                     Icon(
                         painter = painterResource(R.drawable.ic_search),
                         contentDescription = "Buscar",
+                        tint = OndaColors.OnSurfaceVariant,
+                        modifier = Modifier.size(21.dp),
                     )
                 }
-            },
+            }
+        }
+
+        if (showFilterPills) {
+            Spacer(modifier = Modifier.height(12.dp))
+            Row(
+                horizontalArrangement = Arrangement.spacedBy(8.dp),
+                verticalAlignment = Alignment.CenterVertically,
+            ) {
+                FilterPill(
+                    label = "Todas",
+                    selected = selectedTab == LibraryTab.ALL,
+                    onClick = { onSelectTab(LibraryTab.ALL) },
+                )
+                FilterPill(
+                    label = "Pastas",
+                    selected = selectedTab == LibraryTab.FOLDERS,
+                    onClick = { onSelectTab(LibraryTab.FOLDERS) },
+                )
+                FilterPill(
+                    label = "Playlists",
+                    selected = selectedTab == LibraryTab.PLAYLISTS,
+                    onClick = { onSelectTab(LibraryTab.PLAYLISTS) },
+                )
+            }
+        }
+    }
+}
+
+@Composable
+private fun FilterPill(
+    label: String,
+    selected: Boolean,
+    onClick: () -> Unit,
+) {
+    val containerColor = if (selected) {
+        OndaColors.Primary.copy(alpha = 0.16f)
+    } else {
+        OndaColors.SurfaceContainer
+    }
+    val contentColor = if (selected) OndaColors.Primary else OndaColors.OnSurfaceVariant
+    val borderColor = if (selected) {
+        OndaColors.Primary.copy(alpha = 0.35f)
+    } else {
+        OndaColors.OnSurface.copy(alpha = 0.06f)
+    }
+
+    Surface(
+        onClick = onClick,
+        shape = CircleShape,
+        color = containerColor,
+        border = BorderStroke(1.dp, borderColor),
+    ) {
+        Text(
+            text = label,
+            style = MaterialTheme.typography.labelSmall,
+            color = contentColor,
+            modifier = Modifier.padding(horizontal = 14.dp, vertical = 7.dp),
         )
     }
 }
@@ -563,23 +682,27 @@ private fun FolderRow(
     folder: FolderItem,
     onClick: () -> Unit,
 ) {
+    val rowShape = RoundedCornerShape(16.dp)
     Row(
         modifier = Modifier
             .fillMaxWidth()
+            .padding(horizontal = 8.dp, vertical = 2.dp)
+            .clip(rowShape)
             .clickable(onClick = onClick)
-            .padding(horizontal = 16.dp, vertical = 12.dp),
+            .padding(horizontal = 12.dp, vertical = 8.dp),
         verticalAlignment = Alignment.CenterVertically,
     ) {
         Surface(
-            modifier = Modifier.size(48.dp),
+            modifier = Modifier.size(52.dp),
             shape = RoundedCornerShape(10.dp),
-            color = MaterialTheme.colorScheme.secondaryContainer,
+            color = OndaColors.SurfaceContainer,
+            border = BorderStroke(1.dp, OndaColors.OnSurface.copy(alpha = 0.07f)),
         ) {
             Box(contentAlignment = Alignment.Center) {
                 Icon(
                     painter = painterResource(R.drawable.ic_folder),
                     contentDescription = null,
-                    tint = MaterialTheme.colorScheme.onSecondaryContainer,
+                    tint = OndaColors.Primary,
                     modifier = Modifier.size(24.dp),
                 )
             }
@@ -590,26 +713,27 @@ private fun FolderRow(
         Column(modifier = Modifier.weight(1f)) {
             Text(
                 text = folder.name,
-                style = MaterialTheme.typography.bodyLarge,
-                fontWeight = FontWeight.Medium,
+                style = MaterialTheme.typography.titleMedium,
+                color = OndaColors.OnSurface,
                 maxLines = 1,
                 overflow = TextOverflow.Ellipsis,
             )
+            Spacer(modifier = Modifier.height(1.dp))
             Text(
                 text = folder.path,
                 style = MaterialTheme.typography.bodySmall,
-                color = MaterialTheme.colorScheme.onSurfaceVariant,
+                color = OndaColors.OnSurfaceVariant,
                 maxLines = 1,
                 overflow = TextOverflow.Ellipsis,
             )
         }
 
-        Spacer(modifier = Modifier.width(12.dp))
+        Spacer(modifier = Modifier.width(10.dp))
 
         Text(
             text = formatTrackCount(folder.trackCount),
-            style = MaterialTheme.typography.bodySmall,
-            color = MaterialTheme.colorScheme.onSurfaceVariant,
+            style = MaterialTheme.typography.labelSmall.copy(fontFeatureSettings = "tnum"),
+            color = OndaColors.OnSurfaceVariant,
         )
     }
 }
@@ -620,23 +744,27 @@ private fun PlaylistRow(
     onClick: () -> Unit,
     onDeleteClick: () -> Unit,
 ) {
+    val rowShape = RoundedCornerShape(16.dp)
     Row(
         modifier = Modifier
             .fillMaxWidth()
+            .padding(horizontal = 8.dp, vertical = 2.dp)
+            .clip(rowShape)
             .clickable(onClick = onClick)
-            .padding(start = 16.dp, end = 4.dp, top = 10.dp, bottom = 10.dp),
+            .padding(start = 12.dp, end = 4.dp, top = 8.dp, bottom = 8.dp),
         verticalAlignment = Alignment.CenterVertically,
     ) {
         Surface(
-            modifier = Modifier.size(48.dp),
+            modifier = Modifier.size(52.dp),
             shape = RoundedCornerShape(10.dp),
-            color = MaterialTheme.colorScheme.primaryContainer,
+            color = OndaColors.SurfaceContainer,
+            border = BorderStroke(1.dp, OndaColors.OnSurface.copy(alpha = 0.07f)),
         ) {
             Box(contentAlignment = Alignment.Center) {
                 Icon(
                     painter = painterResource(R.drawable.ic_playlist_play),
                     contentDescription = null,
-                    tint = MaterialTheme.colorScheme.onPrimaryContainer,
+                    tint = OndaColors.Primary,
                     modifier = Modifier.size(24.dp),
                 )
             }
@@ -647,15 +775,16 @@ private fun PlaylistRow(
         Column(modifier = Modifier.weight(1f)) {
             Text(
                 text = playlist.name,
-                style = MaterialTheme.typography.bodyLarge,
-                fontWeight = FontWeight.Medium,
+                style = MaterialTheme.typography.titleMedium,
+                color = OndaColors.OnSurface,
                 maxLines = 1,
                 overflow = TextOverflow.Ellipsis,
             )
+            Spacer(modifier = Modifier.height(1.dp))
             Text(
                 text = formatTrackCount(playlist.trackCount),
-                style = MaterialTheme.typography.bodySmall,
-                color = MaterialTheme.colorScheme.onSurfaceVariant,
+                style = MaterialTheme.typography.bodySmall.copy(fontFeatureSettings = "tnum"),
+                color = OndaColors.OnSurfaceVariant,
             )
         }
 
@@ -663,7 +792,7 @@ private fun PlaylistRow(
             Icon(
                 painter = painterResource(R.drawable.ic_delete),
                 contentDescription = "Excluir playlist",
-                tint = MaterialTheme.colorScheme.onSurfaceVariant,
+                tint = OndaColors.OnSurfaceVariant,
                 modifier = Modifier.size(20.dp),
             )
         }
@@ -683,43 +812,52 @@ private fun EmptyLibraryState(
         verticalArrangement = Arrangement.Center,
         horizontalAlignment = Alignment.CenterHorizontally,
     ) {
-        Icon(
-            painter = painterResource(R.drawable.ic_music_note),
-            contentDescription = null,
-            tint = MaterialTheme.colorScheme.onSurfaceVariant,
-            modifier = Modifier.size(48.dp),
-        )
+        Surface(
+            modifier = Modifier.size(64.dp),
+            shape = RoundedCornerShape(16.dp),
+            color = OndaColors.SurfaceContainer,
+            border = BorderStroke(1.dp, OndaColors.OnSurface.copy(alpha = 0.08f)),
+        ) {
+            Box(contentAlignment = Alignment.Center) {
+                Icon(
+                    painter = painterResource(R.drawable.ic_music_note),
+                    contentDescription = null,
+                    tint = OndaColors.OnSurfaceVariant,
+                    modifier = Modifier.size(28.dp),
+                )
+            }
+        }
         Spacer(modifier = Modifier.height(16.dp))
         Text(
             text = title,
-            style = MaterialTheme.typography.titleMedium,
-            fontWeight = FontWeight.Medium,
+            style = MaterialTheme.typography.titleLarge,
+            color = OndaColors.OnSurface,
             textAlign = TextAlign.Center,
         )
         Spacer(modifier = Modifier.height(8.dp))
         Text(
             text = description,
             style = MaterialTheme.typography.bodyMedium,
-            color = MaterialTheme.colorScheme.onSurfaceVariant,
+            color = OndaColors.OnSurfaceVariant,
             textAlign = TextAlign.Center,
         )
     }
 }
 
 private fun formatTrackCount(count: Int): String = when (count) {
-    0 -> "Nenhuma música"
-    1 -> "1 música"
-    else -> "$count músicas"
+    0 -> "0 faixas"
+    1 -> "1 faixa"
+    else -> "$count faixas"
 }
 
 private fun formatFolderCount(count: Int): String = when (count) {
-    0 -> "Nenhuma pasta"
+    0 -> "0 pastas"
     1 -> "1 pasta"
     else -> "$count pastas"
 }
 
 private fun formatPlaylistCount(count: Int): String = when (count) {
-    0 -> "Nenhuma playlist"
+    0 -> "0 playlists"
     1 -> "1 playlist"
     else -> "$count playlists"
 }

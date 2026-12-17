@@ -15,8 +15,10 @@ import androidx.compose.foundation.layout.width
 import androidx.compose.foundation.lazy.LazyColumn
 import androidx.compose.foundation.lazy.items
 import androidx.compose.foundation.rememberScrollState
+import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.foundation.verticalScroll
 import androidx.compose.material3.AlertDialog
+import androidx.compose.material3.ButtonDefaults
 import androidx.compose.material3.FilledTonalButton
 import androidx.compose.material3.FilterChip
 import androidx.compose.material3.HorizontalDivider
@@ -48,7 +50,10 @@ import com.seuapp.player.data.Track
 import com.seuapp.player.playback.EqualizerBand
 import com.seuapp.player.playback.EqualizerState
 import com.seuapp.player.ui.PlaylistItem
+import com.seuapp.player.ui.theme.OndaColors
 import kotlin.math.roundToInt
+
+private val DialogShape = RoundedCornerShape(24.dp)
 
 @Composable
 fun CreatePlaylistDialog(
@@ -66,13 +71,18 @@ fun CreatePlaylistDialog(
 
     AlertDialog(
         onDismissRequest = onDismiss,
-        title = { Text(title) },
+        shape = DialogShape,
+        containerColor = OndaColors.SurfaceContainer,
+        titleContentColor = OndaColors.OnSurface,
+        textContentColor = OndaColors.OnSurfaceVariant,
+        title = { Text(title, style = MaterialTheme.typography.titleLarge) },
         text = {
             OutlinedTextField(
                 value = name,
                 onValueChange = { name = it },
                 label = { Text("Nome da playlist") },
                 singleLine = true,
+                shape = RoundedCornerShape(14.dp),
                 modifier = Modifier
                     .fillMaxWidth()
                     .focusRequester(focusRequester),
@@ -93,7 +103,7 @@ fun CreatePlaylistDialog(
         },
         dismissButton = {
             TextButton(onClick = onDismiss) {
-                Text("Cancelar")
+                Text("Cancelar", color = OndaColors.OnSurfaceVariant)
             }
         },
     )
@@ -124,13 +134,18 @@ fun AddToPlaylistDialog(
 
     AlertDialog(
         onDismissRequest = onDismiss,
+        shape = DialogShape,
+        containerColor = OndaColors.SurfaceContainer,
+        titleContentColor = OndaColors.OnSurface,
+        textContentColor = OndaColors.OnSurfaceVariant,
         title = {
             Column {
-                Text("Adicionar à playlist")
+                Text("Adicionar à playlist", style = MaterialTheme.typography.titleLarge)
+                Spacer(modifier = Modifier.height(2.dp))
                 Text(
                     text = track.title,
                     style = MaterialTheme.typography.bodySmall,
-                    color = MaterialTheme.colorScheme.onSurfaceVariant,
+                    color = OndaColors.OnSurfaceVariant,
                     maxLines = 1,
                     overflow = TextOverflow.Ellipsis,
                 )
@@ -148,20 +163,19 @@ fun AddToPlaylistDialog(
                     Icon(
                         painter = painterResource(R.drawable.ic_add),
                         contentDescription = null,
-                        tint = MaterialTheme.colorScheme.primary,
+                        tint = OndaColors.Primary,
                         modifier = Modifier.size(22.dp),
                     )
                     Spacer(modifier = Modifier.width(12.dp))
                     Text(
                         text = "Nova playlist",
-                        style = MaterialTheme.typography.bodyLarge,
-                        color = MaterialTheme.colorScheme.primary,
-                        fontWeight = FontWeight.Medium,
+                        style = MaterialTheme.typography.titleMedium,
+                        color = OndaColors.Primary,
                     )
                 }
 
                 if (playlists.isNotEmpty()) {
-                    HorizontalDivider()
+                    HorizontalDivider(color = OndaColors.OutlineVariant)
                     LazyColumn(
                         modifier = Modifier
                             .fillMaxWidth()
@@ -182,28 +196,31 @@ fun AddToPlaylistDialog(
                                 Icon(
                                     painter = painterResource(R.drawable.ic_playlist_play),
                                     contentDescription = null,
-                                    tint = MaterialTheme.colorScheme.onSurfaceVariant,
+                                    tint = OndaColors.OnSurfaceVariant,
                                     modifier = Modifier.size(22.dp),
                                 )
                                 Spacer(modifier = Modifier.width(12.dp))
                                 Column(modifier = Modifier.weight(1f)) {
                                     Text(
                                         text = playlist.name,
-                                        style = MaterialTheme.typography.bodyLarge,
+                                        style = MaterialTheme.typography.titleMedium,
+                                        color = OndaColors.OnSurface,
                                         maxLines = 1,
                                         overflow = TextOverflow.Ellipsis,
                                     )
                                     Text(
-                                        text = if (playlist.trackCount == 1) "1 música" else "${playlist.trackCount} músicas",
-                                        style = MaterialTheme.typography.bodySmall,
-                                        color = MaterialTheme.colorScheme.onSurfaceVariant,
+                                        text = if (playlist.trackCount == 1) "1 faixa" else "${playlist.trackCount} faixas",
+                                        style = MaterialTheme.typography.labelSmall.copy(
+                                            fontFeatureSettings = "tnum",
+                                        ),
+                                        color = OndaColors.OnSurfaceVariant,
                                     )
                                 }
                                 if (alreadyAdded) {
                                     Text(
                                         text = "Já está",
                                         style = MaterialTheme.typography.labelSmall,
-                                        color = MaterialTheme.colorScheme.primary,
+                                        color = OndaColors.Primary,
                                     )
                                 }
                             }
@@ -230,22 +247,27 @@ fun SleepTimerDialog(
 
     AlertDialog(
         onDismissRequest = onDismiss,
-        title = { Text("Timer de sono") },
+        shape = DialogShape,
+        containerColor = OndaColors.SurfaceContainer,
+        titleContentColor = OndaColors.OnSurface,
+        textContentColor = OndaColors.OnSurfaceVariant,
+        title = { Text("Timer de sono", style = MaterialTheme.typography.titleLarge) },
         text = {
             Column(modifier = Modifier.fillMaxWidth()) {
                 if (remainingMs > 0L) {
                     Text(
                         text = "Pausará em ${formatDuration(remainingMs)}",
-                        style = MaterialTheme.typography.titleMedium,
-                        color = MaterialTheme.colorScheme.primary,
-                        fontWeight = FontWeight.SemiBold,
+                        style = MaterialTheme.typography.titleMedium.copy(
+                            fontFeatureSettings = "tnum",
+                        ),
+                        color = OndaColors.Primary,
                     )
                     Spacer(modifier = Modifier.height(12.dp))
                 } else {
                     Text(
                         text = "Escolha em quantos minutos pausar a reprodução automaticamente:",
                         style = MaterialTheme.typography.bodyMedium,
-                        color = MaterialTheme.colorScheme.onSurfaceVariant,
+                        color = OndaColors.OnSurfaceVariant,
                     )
                     Spacer(modifier = Modifier.height(12.dp))
                 }
@@ -263,6 +285,11 @@ fun SleepTimerDialog(
                                     onSelectMinutes(minutes)
                                     onDismiss()
                                 },
+                                colors = ButtonDefaults.filledTonalButtonColors(
+                                    containerColor = OndaColors.SurfaceContainerHigh,
+                                    contentColor = OndaColors.OnSurface,
+                                ),
+                                shape = RoundedCornerShape(14.dp),
                                 modifier = Modifier.weight(1f),
                             ) {
                                 Text("$minutes min")
@@ -278,9 +305,10 @@ fun SleepTimerDialog(
                             onSelectMinutes(0)
                             onDismiss()
                         },
+                        shape = RoundedCornerShape(14.dp),
                         modifier = Modifier.fillMaxWidth(),
                     ) {
-                        Text("Cancelar timer")
+                        Text("Cancelar timer", color = OndaColors.Error)
                     }
                 }
             }
@@ -303,13 +331,17 @@ fun EqualizerDialog(
 ) {
     AlertDialog(
         onDismissRequest = onDismiss,
+        shape = DialogShape,
+        containerColor = OndaColors.SurfaceContainer,
+        titleContentColor = OndaColors.OnSurface,
+        textContentColor = OndaColors.OnSurfaceVariant,
         title = {
             Row(
                 modifier = Modifier.fillMaxWidth(),
                 horizontalArrangement = Arrangement.SpaceBetween,
                 verticalAlignment = Alignment.CenterVertically,
             ) {
-                Text("Equalizador")
+                Text("Equalizador", style = MaterialTheme.typography.titleLarge)
                 if (equalizer.isAvailable) {
                     Switch(
                         checked = equalizer.enabled,
@@ -323,7 +355,7 @@ fun EqualizerDialog(
                 Text(
                     text = "Toque uma música para inicializar a sessão de áudio e liberar o equalizador do aparelho.",
                     style = MaterialTheme.typography.bodyMedium,
-                    color = MaterialTheme.colorScheme.onSurfaceVariant,
+                    color = OndaColors.OnSurfaceVariant,
                 )
             } else {
                 Column(
@@ -397,13 +429,14 @@ private fun EqualizerBandSlider(
         ) {
             Text(
                 text = band.frequencyLabel,
-                style = MaterialTheme.typography.labelMedium,
+                style = MaterialTheme.typography.labelSmall.copy(fontFeatureSettings = "tnum"),
                 fontWeight = FontWeight.Medium,
+                color = OndaColors.OnSurface,
             )
             Text(
                 text = dbLabel,
-                style = MaterialTheme.typography.labelMedium,
-                color = MaterialTheme.colorScheme.onSurfaceVariant,
+                style = MaterialTheme.typography.labelSmall.copy(fontFeatureSettings = "tnum"),
+                color = OndaColors.OnSurfaceVariant,
             )
         }
 
